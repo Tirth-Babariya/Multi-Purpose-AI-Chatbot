@@ -1,0 +1,10 @@
+redis
+sentence-transformers
+google-generativeai
+python-dotenv
+fastapi
+dotenv
+uvicorn
+werkzeug
+python-multipart
+pdfplumber

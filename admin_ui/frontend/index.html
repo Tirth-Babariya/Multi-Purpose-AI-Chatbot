@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Admin Panel – Render-style Upload</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<link rel="stylesheet" href="style.css" />
+</head>
+<body>
+
+<div class="wrapper">
+
+  <!-- LEFT: Controls & Status (history removed from left) -->
+  <div class="card left">
+    <div class="header">
+      <div class="brand">Admin File Upload</div>
+      <div id="redisPill" class="pill warn" title="Redis status"><span class="pill-dot"></span><span>Checking…</span></div>
+    </div>
+
+    <div class="section-title">Mode</div>
+    <select id="modeSelect">
+      <option value="update">Update</option>
+      <option value="replace">Replace</option>
+    </select>
+
+    <div class="section-title">Select File</div>
+    <input type="file" id="fileInput"/>
+
+    <div class="section-title">Actions</div>
+    <button id="uploadBtn" class="btn">Upload</button>
+
+    <div class="controls-row">
+      <button id="cancelBtn" class="ghost">Cancel</button>
+      <button id="retryBtn"  class="ghost">Retry</button>
+      <button id="togglePollBtn" class="ghost">Pause Logs</button>
+    </div>
+
+    <div style="margin-top:12px">
+      <!-- Admin button -->
+      <div style="font-size:12px;color:var(--muted);margin-bottom:6px">Admin</div>
+      <button id="adminClearBtn" class="ghost" style="width:100%;padding:10px">Clear Redis (admin)</button>
+    </div>
+
+    <div class="section-title">Pipeline</div>
+    <div id="stages" class="stages">
+      <div class="stage" data-stage="upload"><span class="dot"></span>Upload</div>
+      <div class="stage" data-stage="read"><span class="dot"></span>Reading</div>
+      <div class="stage" data-stage="chunk"><span class="dot"></span>Chunking</div>
+      <div class="stage" data-stage="embed"><span class="dot"></span>Embedding</div>
+      <div class="stage" data-stage="store"><span class="dot"></span>Storing</div>
+      <div class="stage" data-stage="done"><span class="dot"></span>Done</div>
+    </div>
+
+    <div class="statusbar">
+      <div class="kv">Elapsed: <b id="elapsed">0.0s</b></div>
+      <div class="kv">ETA: <b id="eta">--</b></div>
+      <div class="kv">Speed: <b id="speed">-- ch/s</b></div>
+      <div class="kv">Progress: <b id="progText">0%</b></div>
+    </div>
+
+    <div class="progress-wrap">
+      <div id="progress" class="progress stage-upload">0%</div>
+    </div>
+  </div>
+
+  <!-- RIGHT: Chart + Logs -->
+  <div class="right">
+    <div class="card chart-card">
+      <canvas id="uploadChart"></canvas>
+    </div>
+
+    <div class="card" style="padding:12px">
+      <div class="log-toolbar">
+        <span class="badge">Logs</span>
+        <input id="logFilter" placeholder="Filter logs… (error | warn | chunk 12 | etc.)"/>
+      </div>
+      <div id="logs" class="logs"><div class="logline dim">[idle] Waiting for upload…</div></div>
+    </div>
+  </div>
+</div>
+
+<!-- HISTORY: bottom full-width card -->
+<div class="card history-card">
+  <div style="display:flex; align-items:center; justify-content:space-between;">
+    <div style="font-weight:700; font-size:14px">History</div>
+    <div style="color:var(--muted); font-size:12px">Recent uploads & outcomes</div>
+  </div>
+
+  <div class="history-wrap">
+    <table class="table" id="historyTable">
+      <thead>
+        <tr><th style="width:auto">File</th><th style="width:auto">Mode</th><th style="width:auto">Status</th><th style="width:auto">Duration</th><th style="width:auto">When</th><th style="width: 6%;"></th></tr>
+      </thead>
+      <tbody id="historyBody"></tbody>
+    </table>
+  </div>
+</div>
+
+<!-- LOG modal -->
+<div id="modalOverlay" class="modal-overlay" role="dialog" aria-modal="true" aria-hidden="true">
+  <div class="modal" role="document">
+    <div class="modal-header">
+      <div>
+        <div class="modal-title" id="modalTitle">Logs</div>
+        <div class="small-muted modal-meta" id="modalMeta">—</div>
+      </div>
+      <div>
+        <button class="close-btn" id="modalCloseBtn" aria-label="Close">✕</button>
+      </div>
+    </div>
+
+    <div class="modal-body">
+      <div class="modal-toolbar" style="align-items:center;">
+        <input id="modalFilter" placeholder="Filter logs (error | warn | chunk 12)" style="flex:1;padding:8px;border-radius:8px;border:1px solid rgba(255,255,255,.04);background:#071019;color:var(--text)"/>
+        <div id="modalSpinner" style="display:none;margin-right:6px"><span class="spinner" aria-hidden="true"></span></div>
+        <button id="modalCopyBtn" class="ghost" style="padding:8px 12px" disabled>Copy</button>
+      </div>
+      <div id="modalLogs" class="modal-logs"><div class="logline dim">No logs to show.</div></div>
+    </div>
+  </div>
+</div>
+
+<!-- ADMIN modal -->
+<div id="adminModal" class="modal-overlay" role="dialog" aria-modal="true" aria-hidden="true" style="display:none;">
+  <div class="modal" role="document" style="max-width:520px;">
+    <div class="modal-header">
+      <div>
+        <div class="modal-title">Admin: Clear Redis</div>
+        <div class="small-muted">Destructive operation — please read carefully.</div>
+      </div>
+      <div>
+        <button class="close-btn" id="adminModalClose" aria-label="Close">✕</button>
+      </div>
+    </div>
+
+    <div class="modal-body">
+      <div style="color:var(--muted);font-size:13px">
+        Warning: this will remove data from Redis. <b>Flush DB</b> removes everything in this DB. <b>Delete docs</b> will only remove document vectors and trim heavy lists.
+      </div>
+
+      <div style="display:flex;gap:8px;margin-top:10px">
+        <select id="adminMode" style="padding:8px;border-radius:8px;background:#071019;border:1px solid rgba(255,255,255,.04);color:var(--text)">
+          <option value="flushdb">Flush entire DB (destructive)</option>
+          <option value="delete-docs">Delete doc:* & trim lists (safer)</option>
+        </select>
+        <label style="display:flex;align-items:center;gap:8px;color:var(--muted)">
+          <input type="checkbox" id="adminBackup" checked /> Keep backup
+        </label>
+      </div>
+
+      <div style="margin-top:12px">
+        <input id="adminPassword" placeholder="Enter admin password" type="password" style="width:100%;padding:10px;border-radius:8px;background:#071019;border:1px solid rgba(255,255,255,.04);color:var(--text)"/>
+      </div>
+
+      <div style="margin-top:10px;display:flex;gap:8px;align-items:center;">
+        <label style="display:flex;align-items:center;gap:8px;color:var(--muted)">
+          <input type="checkbox" id="adminConfirm" /> I understand this is destructive
+        </label>
+        <div id="adminSpinner" style="display:none;margin-left:auto"><span class="spinner"></span></div>
+      </div>
+
+      <div style="margin-top:12px;display:flex;gap:8px">
+        <button id="adminDoClear" class="btn" style="flex:1" disabled>Clear Redis</button>
+        <button id="adminCancel" class="ghost" style="flex:0 0 120px">Cancel</button>
+      </div>
+
+      <div id="adminResult" style="margin-top:8px;color:var(--muted)"></div>
+    </div>
+  </div>
+</div>
+
+<script src="script.js"></script>
+</body>
+</html>
