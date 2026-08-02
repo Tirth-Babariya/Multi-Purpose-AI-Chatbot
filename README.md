@@ -92,6 +92,17 @@ project-root/
 
 ---
 
+## 📋 Prerequisites
+
+Before setting up the project, ensure you have:
+
+- Python 3.10 or later
+- A Redis Cloud account
+- A Gemini API key
+- Git (to clone the repository)
+
+---
+
 ## 🔑 Environment Variables
 
 Create a `.env` file in the root folder with:
