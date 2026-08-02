@@ -1,4 +1,5 @@
 # app.py
+import hmac
 from fastapi import FastAPI, File, Form, UploadFile, Path, Body
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
@@ -16,9 +17,11 @@ os.makedirs(UPLOAD_FOLDER, exist_ok=True)
 
 app = FastAPI(title="Admin Panel API")
 
+# CORS: wildcard origins are invalid when allow_credentials=True (browsers will
+# reject it), so use an explicit origin from env instead of "*".
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=[os.getenv("FRONTEND_ORIGIN", "http://127.0.0.1:5500")],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -26,9 +29,13 @@ app.add_middleware(
 
 # Redis connection
 try:
+    redis_port = os.getenv("REDIS_PORT")
+    if not redis_port:
+        raise ValueError("REDIS_PORT must be set in .env file")
+
     r = redis.Redis(
         host=os.getenv("REDIS_HOST"),
-        port=int(os.getenv("REDIS_PORT")),
+        port=int(redis_port),
         username=os.getenv("REDIS_USERNAME") or None,
         password=os.getenv("REDIS_PASSWORD") or None,
         decode_responses=True
@@ -174,7 +181,8 @@ async def admin_clear(payload: dict = Body(...)):
         return JSONResponse(status_code=503, content={"error": "ADMIN_PASSWORD not configured on server"})
 
     pwd = (payload or {}).get("password")
-    if not pwd or pwd != ADMIN_PASSWORD:
+    # Use constant-time comparison to avoid timing attacks on the password check
+    if not pwd or not hmac.compare_digest(pwd, ADMIN_PASSWORD):
         return JSONResponse(status_code=403, content={"error": "Invalid password"})
 
     mode = (payload or {}).get("mode", "flushdb")
